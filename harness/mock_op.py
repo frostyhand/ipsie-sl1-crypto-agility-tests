@@ -19,8 +19,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 
 from .keys import SUPPORTED_ALGS, SigningKey
+from .token_types import ID_TOKEN, TOKEN_LIFETIME, TokenType
 
-ID_TOKEN_LIFETIME = 300
+ID_TOKEN_LIFETIME = TOKEN_LIFETIME
 
 
 @dataclass
@@ -136,11 +137,14 @@ class MockOP:
     def supported_algs(self) -> list[str]:
         return sorted({self.all_keys[kid].alg for kid in self.published} & set(SUPPORTED_ALGS))
 
-    # ID Tokens
+    # Tokens
 
-    def issue_id_token(self, client_id: str, kid: str | None = None) -> str:
-        """Sign an ID Token for a client. Without kid, the OP uses the first
-        published key for the client's registered algorithm."""
+    def issue_token(self, client_id: str, token_type: TokenType = ID_TOKEN,
+                    kid: str | None = None) -> str:
+        """Sign a token of token_type for a client. Without kid, the OP uses
+        the first published key for the client's registered ID Token
+        algorithm; logout tokens and JWT access tokens use the same keys and
+        algorithm (see harness/token_types.py)."""
         client = self.clients[client_id]
         if kid is None:
             alg = client.id_token_signed_response_alg
@@ -148,17 +152,17 @@ class MockOP:
             if not candidates:
                 raise ValueError(f"no published key for {alg}")
             kid = candidates[0]
-        return self.all_keys[kid].sign(self.id_token_claims(client_id))
+        return self.all_keys[kid].sign(self.token_claims(client_id, token_type), typ=token_type.typ)
+
+    def token_claims(self, client_id: str, token_type: TokenType = ID_TOKEN) -> dict[str, Any]:
+        return token_type.claims(self.issuer, client_id, int(self.clock()))
+
+    def issue_id_token(self, client_id: str, kid: str | None = None) -> str:
+        """Sign an ID Token for a client (issue_token with the ID Token type)."""
+        return self.issue_token(client_id, ID_TOKEN, kid=kid)
 
     def id_token_claims(self, client_id: str) -> dict[str, Any]:
-        now = int(self.clock())
-        return {
-            "iss": self.issuer,
-            "sub": "user-1",
-            "aud": client_id,
-            "iat": now,
-            "exp": now + ID_TOKEN_LIFETIME,
-        }
+        return self.token_claims(client_id, ID_TOKEN)
 
     # HTTP
 
