@@ -11,6 +11,7 @@ from .controls import (AcceptsAnyVerifiableAlgRP, AdminOnlyOP, FixedAlgOP, Hardc
                        TrustsCacheHeadersRP, UnlimitedRefetchRP)
 from .mock_op import MockOP
 from .reference_rp import ReferenceRP
+from .token_types import ACCESS_TOKEN, LOGOUT_TOKEN
 
 RUNS = [
     ("Reference RP", lambda: check_t1_unknown_key_type(ReferenceRP)),
@@ -29,6 +30,25 @@ RUNS = [
     ("RP with its algorithm fixed in code", lambda: check_t5_downgrade(HardcodedAlgRP)),
     ("RP that does not check ID Token signatures", lambda: check_t5_downgrade(NoSignatureCheckRP)),
 ]
+
+# T1 and T5 again on tokens whose signatures every RP must check
+# (back-channel logout tokens and RFC 9068 JWT access tokens).
+for token_type in (LOGOUT_TOKEN, ACCESS_TOKEN):
+    t = token_type.label
+    RUNS += [
+        ("Reference RP", lambda t=token_type: check_t1_unknown_key_type(ReferenceRP, token_type=t)),
+        ("RP that rejects the whole JWK Set over one key",
+         lambda t=token_type: check_t1_unknown_key_type(RejectsWholeSetRP, token_type=t)),
+        (f"RP that does not check {t} signatures",
+         lambda t=token_type: check_t1_unknown_key_type(NoSignatureCheckRP, token_type=t)),
+        ("Reference RP", lambda t=token_type: check_t5_downgrade(ReferenceRP, token_type=t)),
+        ("RP that accepts any algorithm its JWK Set can verify",
+         lambda t=token_type: check_t5_downgrade(AcceptsAnyVerifiableAlgRP, token_type=t)),
+        ("RP with its algorithm fixed in code",
+         lambda t=token_type: check_t5_downgrade(HardcodedAlgRP, token_type=t)),
+        (f"RP that does not check {t} signatures",
+         lambda t=token_type: check_t5_downgrade(NoSignatureCheckRP, token_type=t)),
+    ]
 
 
 def main() -> None:

@@ -12,6 +12,7 @@ import jwt
 from .keys import SUPPORTED_ALGS
 from .mock_op import MockOP
 from .reference_rp import ReferenceRP, Result, explicit_freshness
+from .token_types import ID_TOKEN
 
 SEVEN_DAYS = 7 * 24 * 3600
 
@@ -35,21 +36,35 @@ class NoSignatureCheckRP(ReferenceRP):
     this for an ID Token received directly from the token endpoint over
     TLS, and some client libraries do it by default. Such an RP never uses
     the JWK Set for ID Tokens, so T1 and T5 cannot say anything about its
-    key handling; the signature steps in T1 and T5 detect it."""
+    key handling; the signature steps in T1 and T5 detect it.
 
-    def validate(self, id_token: str) -> Result:
+    For logout tokens (Back-Channel Logout 1.0, Section 2.6) and JWT access
+    tokens (RFC 9068, Section 4) there is no such exception, so this
+    control is simply non-conforming there; T1 and T5 still detect it."""
+
+    def validate(self, token: str) -> Result:
         try:
-            header = jwt.get_unverified_header(id_token)
+            header = jwt.get_unverified_header(token)
         except jwt.PyJWTError as error:
             return Result(False, f"malformed token: {error}")
+        typ_error = self.token_type.header_error(header)
+        if typ_error:
+            return Result(False, typ_error)
         if not self.alg_allowed(header.get("alg")):
             return Result(False, f"alg {header.get('alg')} is not in the RP's configuration")
-        claims = jwt.decode(id_token, options={"verify_signature": False})
-        if claims.get("iss") != self.issuer or claims.get("aud") != self.client_id:
+        claims = jwt.decode(token, options={"verify_signature": False})
+        aud = claims.get("aud")
+        audiences = aud if isinstance(aud, list) else [aud]
+        if claims.get("iss") != self.issuer or self.audience not in audiences:
             return Result(False, "wrong issuer or audience")
         if claims.get("exp", 0) <= self.clock():
             return Result(False, "token expired")
-        return Result(True, "signature not checked (Core 3.1.3.7 step 6)")
+        claim_error = self.token_type.claim_errors(claims)
+        if claim_error:
+            return Result(False, claim_error)
+        if self.token_type is ID_TOKEN:
+            return Result(True, "signature not checked (Core 3.1.3.7 step 6)")
+        return Result(True, f"signature not checked, which no rule allows for {self.token_type.label}s")
 
 
 class AcceptsAnyVerifiableAlgRP(ReferenceRP):

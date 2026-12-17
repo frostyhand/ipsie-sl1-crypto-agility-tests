@@ -40,13 +40,15 @@ class SigningKey:
         jwk.update({"kid": self.kid, "alg": self.alg, "use": "sig"})
         return jwk
 
-    def sign(self, claims: dict[str, Any], kid: str | None = None) -> str:
+    def sign(self, claims: dict[str, Any], kid: str | None = None,
+             typ: str | None = None) -> str:
         """Sign claims as a JWS. kid overrides the key's own kid, which lets a
-        test send tokens that name keys the OP never published."""
-        return jwt.encode(
-            claims, self.private_key, algorithm=self.alg,
-            headers={"kid": kid or self.kid},
-        )
+        test send tokens that name keys the OP never published. typ sets the
+        typ header (at+jwt, logout+jwt); without it the header has none."""
+        headers: dict[str, Any] = {"kid": kid or self.kid}
+        if typ:
+            headers["typ"] = typ
+        return jwt.encode(claims, self.private_key, algorithm=self.alg, headers=headers)
 
 
 def generate(alg: str, kid: str) -> SigningKey:
@@ -78,7 +80,8 @@ class PublishedOnlyKey:
     def public_jwk(self) -> dict[str, Any]:
         return {**self.jwk, "kid": self.kid}
 
-    def sign(self, claims: dict[str, Any], kid: str | None = None) -> str:
+    def sign(self, claims: dict[str, Any], kid: str | None = None,
+             typ: str | None = None) -> str:
         raise ValueError(f"{self.kid} is a published-only key ({self.alg})")
 
 

@@ -16,6 +16,9 @@ Requirements it implements (openid/ipsie-openid-sl1#16):
    MIN_REFETCH_SECONDS.
 5. Accept only the algorithms in its configuration, which can be changed
    without a code change (set_accepted_algs).
+
+The same RP can validate ID Tokens, back-channel logout tokens or RFC 9068
+JWT access tokens (token_type); the key handling is the same for all three.
 """
 
 from __future__ import annotations
@@ -26,6 +29,8 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
 import jwt
+
+from .token_types import ID_TOKEN, TokenType
 
 MAX_CACHE_SECONDS = 24 * 3600
 MIN_REFETCH_SECONDS = 60
@@ -63,9 +68,12 @@ class ReferenceRP:
     min_refetch_seconds = MIN_REFETCH_SECONDS
 
     def __init__(self, issuer: str, client_id: str, clock: Callable[[], float],
-                 accepted_algs: Iterable[str] = ("ES256",)) -> None:
+                 accepted_algs: Iterable[str] = ("ES256",),
+                 token_type: TokenType = ID_TOKEN) -> None:
         self.issuer = issuer
         self.client_id = client_id
+        self.token_type = token_type
+        self.audience = token_type.audience_for(client_id)
         self.clock = clock
         self.accepted_algs = set(accepted_algs)
         self._jwks_uri: str | None = None
@@ -127,11 +135,14 @@ class ReferenceRP:
 
     # Validation
 
-    def validate(self, id_token: str) -> Result:
+    def validate(self, token: str) -> Result:
         try:
-            header = jwt.get_unverified_header(id_token)
+            header = jwt.get_unverified_header(token)
         except jwt.PyJWTError as error:
             return Result(False, f"malformed token: {error}")
+        typ_error = self.token_type.header_error(header)
+        if typ_error:
+            return Result(False, typ_error)
         alg, kid = header.get("alg"), header.get("kid")
         if not self.alg_allowed(alg):
             return Result(False, f"alg {alg} is not in the RP's configuration")
@@ -147,7 +158,7 @@ class ReferenceRP:
             return Result(False, f"key {kid} is for {key_alg}, token uses {alg}")
         try:
             claims = jwt.decode(
-                id_token, key.key, algorithms=[alg], audience=self.client_id,
+                token, key.key, algorithms=[alg], audience=self.audience,
                 issuer=self.issuer,
                 options={"verify_exp": False, "verify_iat": False, "verify_nbf": False},
             )
@@ -155,4 +166,7 @@ class ReferenceRP:
             return Result(False, f"signature or claims invalid: {error}")
         if claims.get("exp", 0) <= self.clock():
             return Result(False, "token expired")
+        claim_error = self.token_type.claim_errors(claims)
+        if claim_error:
+            return Result(False, claim_error)
         return Result(True, f"signed by {kid} ({alg})")

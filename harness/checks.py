@@ -5,8 +5,9 @@ a CheckResult listing every step, so the same checks can run against the
 reference implementations, the non-conforming controls, or an adapter for
 a real RP or OP.
 
-  make_rp(issuer, client_id, clock, accepted_algs) -> object with validate(id_token)
-      (T5 also calls set_accepted_algs(algs) on it)
+  make_rp(issuer, client_id, clock, accepted_algs) -> object with validate(token)
+      (T5 also calls set_accepted_algs(algs) on it; T1 and T5 run on another
+      token type also pass token_type=..., see harness/token_types.py)
   make_op(clock) -> MockOP (or a subclass that drives a real OP)
 """
 
@@ -24,6 +25,7 @@ from .clock import FakeClock
 from .keys import SigningKey, generate, ml_dsa_44_key, unregistered_kty_key
 from .mock_op import MockOP
 from .reference_rp import MAX_CACHE_SECONDS, MIN_REFETCH_SECONDS, ReferenceRP
+from .token_types import ID_TOKEN, TokenType
 
 RPFactory = Callable[..., Any]
 OPFactory = Callable[[FakeClock], MockOP]
@@ -55,6 +57,25 @@ def _a(alg: str) -> str:
     return f"{'an' if alg[:1] in 'AEFHILMNORSX' else 'a'} {alg}"
 
 
+def _a_word(label: str) -> str:
+    """The indefinite article for a token label (an ID Token, a logout token)."""
+    return f"{'an' if label[:1] in 'AEIOU' else 'a'} {label}"
+
+
+def _on(token_type: TokenType) -> str:
+    """Suffix for a check title when it runs on a token other than an ID Token."""
+    return "" if token_type is ID_TOKEN else f", {token_type.label}s"
+
+
+def _make_rp(make_rp: RPFactory, issuer: str, client_id: str, clock: FakeClock,
+             accepted_algs: list[str], token_type: TokenType) -> Any:
+    """Build the RP under test. token_type is passed only when it is not the
+    ID Token, so an adapter written for ID Tokens alone keeps working."""
+    if token_type is ID_TOKEN:
+        return make_rp(issuer, client_id, clock, accepted_algs=accepted_algs)
+    return make_rp(issuer, client_id, clock, accepted_algs=accepted_algs, token_type=token_type)
+
+
 def _alg_of(token: str) -> str:
     return jwt.get_unverified_header(token)["alg"]
 
@@ -62,10 +83,10 @@ def _alg_of(token: str) -> str:
 # T1: unknown key types in the JWK Set (requirement 1)
 
 def _t1_login(make_rp: RPFactory, leading: list, key: SigningKey,
-              signer: SigningKey) -> Any:
+              signer: SigningKey, token_type: TokenType) -> Any:
     """One step of T1 on a fresh OP and RP: publish the leading keys, then
-    key; sign an ID Token naming key's kid with signer; return the RP's
-    result."""
+    key; sign a token of token_type naming key's kid with signer; return
+    the RP's result."""
     clock = FakeClock()
     op = MockOP(clock).start()
     try:
@@ -73,24 +94,30 @@ def _t1_login(make_rp: RPFactory, leading: list, key: SigningKey,
             op.add_key(extra)
         op.add_key(key)
         client = op.register("t1-client", key.alg)
-        rp = make_rp(op.issuer, client.client_id, clock, accepted_algs=[key.alg])
-        return rp.validate(signer.sign(op.id_token_claims(client.client_id), kid=key.kid))
+        rp = _make_rp(make_rp, op.issuer, client.client_id, clock, [key.alg], token_type)
+        claims = op.token_claims(client.client_id, token_type)
+        return rp.validate(signer.sign(claims, kid=key.kid, typ=token_type.typ))
     finally:
         op.stop()
 
 
-def check_t1_unknown_key_type(make_rp: RPFactory = ReferenceRP) -> CheckResult:
+def check_t1_unknown_key_type(make_rp: RPFactory = ReferenceRP,
+                              token_type: TokenType = ID_TOKEN) -> CheckResult:
     """A JWK Set that lists a key the RP cannot use, before the key that
-    signed the ID Token, must not stop the RP from using that key. Each
-    step runs on a fresh OP and RP, so no step depends on another's cache.
+    signed the token, must not stop the RP from using that key. Each step
+    runs on a fresh OP and RP, so no step depends on another's cache.
 
     1.1  ES256 key only: accepted (baseline)
     1.2  RFC 9964 ML-DSA-44 key (kty AKP) listed first: accepted
     1.3  key with an unregistered kty listed first: accepted
     1.4  as 1.2, but the token is signed by a key the OP never published:
          rejected. This shows the RP still checks signatures against the
-         JWK Set; an RP that does not cannot fail 1.2 or 1.3."""
-    result = CheckResult("T1 unknown key type (requirement 1)")
+         JWK Set; an RP that does not cannot fail 1.2 or 1.3.
+
+    token_type selects the token the RP validates: an ID Token (default),
+    a back-channel logout token or an RFC 9068 JWT access token."""
+    t = token_type.label
+    result = CheckResult(f"T1 unknown key type{_on(token_type)} (requirement 1)")
     key = generate("ES256", "t1-es256")
     rogue = generate("ES256", "t1-rogue")  # never published
     mldsa = ml_dsa_44_key("t1-ml-dsa-44")
@@ -102,23 +129,23 @@ def check_t1_unknown_key_type(make_rp: RPFactory = ReferenceRP) -> CheckResult:
         ("1.2", "ML-DSA-44 key (kty AKP) listed before the ES256 key", [mldsa]),
         ("1.3", f"key with kty {future.jwk['kty']} listed before the ES256 key", [future]),
     ]:
-        outcome = _t1_login(make_rp, leading, key, key)
+        outcome = _t1_login(make_rp, leading, key, key, token_type)
         accepted_with[step] = outcome.accepted
         if outcome.accepted:
-            result.ok(f"{step} {label}: RP accepted the ES256 ID Token ({outcome.reason})")
+            result.ok(f"{step} {label}: RP accepted the ES256 {t} ({outcome.reason})")
         else:
-            result.fail(f"{step} {label}: RP rejected the ES256 ID Token ({outcome.reason})")
+            result.fail(f"{step} {label}: RP rejected the ES256 {t} ({outcome.reason})")
 
-    forged = _t1_login(make_rp, [mldsa], key, rogue)
+    forged = _t1_login(make_rp, [mldsa], key, rogue, token_type)
     if forged.accepted:
-        result.fail("1.4 RP accepted an ID Token naming the ES256 key but signed by an unpublished key: "
-                    "it does not check ID Token signatures against the JWK Set, so 1.2 and 1.3 "
+        result.fail(f"1.4 RP accepted {_a_word(t)} naming the ES256 key but signed by an unpublished key: "
+                    f"it does not check {t} signatures against the JWK Set, so 1.2 and 1.3 "
                     "say nothing about its key handling")
     elif not accepted_with["1.2"]:
-        result.note(f"1.4 RP rejected an ID Token signed by an unpublished key ({forged.reason}); "
+        result.note(f"1.4 RP rejected {_a_word(t)} signed by an unpublished key ({forged.reason}); "
                     "not meaningful, since it already rejected the JWK Set in 1.2")
     else:
-        result.ok(f"1.4 RP rejected an ID Token signed by an unpublished key ({forged.reason})")
+        result.ok(f"1.4 RP rejected {_a_word(t)} signed by an unpublished key ({forged.reason})")
     return result
 
 
@@ -317,40 +344,46 @@ def check_t4_alg_change(make_op: OPFactory = MockOP, from_alg: str = "ES256",
 
 def check_t5_downgrade(make_rp: RPFactory = ReferenceRP, from_alg: str = "ES256",
                        to_alg: str = "PS256",
-                       max_cache_seconds: float = MAX_CACHE_SECONDS) -> CheckResult:
+                       max_cache_seconds: float = MAX_CACHE_SECONDS,
+                       token_type: TokenType = ID_TOKEN) -> CheckResult:
     """After the RP's configuration moves from from_alg to to_alg, it must
-    reject an ID Token signed with from_alg, even though the old key is
-    still in the JWK Set (Core, Section 10.1.1 keeps recently decommissioned
-    keys published) and the signature is valid.
+    reject a token signed with from_alg, even though the old key is still
+    in the JWK Set (Core, Section 10.1.1 keeps recently decommissioned keys
+    published) and the signature is valid.
 
-    5.1  RP configured for from_alg accepts a from_alg ID Token (baseline)
+    5.1  RP configured for from_alg accepts a from_alg token (baseline)
     5.2  the OP publishes a to_alg key next to the old one, the client's
-         ID Token algorithm changes to to_alg (requirement 4), and the RP's
+         signing algorithm changes to to_alg (requirement 4), and the RP's
          configuration changes to to_alg without a code change: the RP
-         accepts a to_alg ID Token
-    5.3  the RP rejects a from_alg ID Token signed by the old key, which is
+         accepts a to_alg token
+    5.3  the RP rejects a from_alg token signed by the old key, which is
          still published. Only meaningful if 5.2 passed.
-    5.4  the RP rejects a to_alg ID Token naming the new key but signed by a
+    5.4  the RP rejects a to_alg token naming the new key but signed by a
          key the OP never published, so 5.3 did not pass on the alg header
          alone.
+
+    token_type selects the token: an ID Token (default), a back-channel
+    logout token or an RFC 9068 JWT access token. The mock OP signs all
+    three with the client's registered algorithm.
 
     The new algorithm is one PyJWT can verify today. The case that matters
     most is a move off ES256 to ML-DSA; what the test checks is that the
     RP enforces its configured algorithm, not which algorithm that is."""
-    result = CheckResult(f"T5 downgrade, {from_alg} to {to_alg} (requirement 5)")
+    t = token_type.label
+    result = CheckResult(f"T5 downgrade, {from_alg} to {to_alg}{_on(token_type)} (requirement 5)")
     clock = FakeClock()
     op = MockOP(clock).start()
     try:
         old = generate(from_alg, f"t5-{from_alg.lower()}")
         op.add_key(old)
         client = op.register("t5-client", from_alg)
-        rp = make_rp(op.issuer, client.client_id, clock, accepted_algs=[from_alg])
+        rp = _make_rp(make_rp, op.issuer, client.client_id, clock, [from_alg], token_type)
 
-        before = rp.validate(op.issue_id_token(client.client_id))
+        before = rp.validate(op.issue_token(client.client_id, token_type))
         if not before.accepted:
-            result.fail(f"5.1 setup: RP rejected {_a(from_alg)} ID Token signed with a published key ({before.reason})")
+            result.fail(f"5.1 setup: RP rejected {_a(from_alg)} {t} signed with a published key ({before.reason})")
             return result
-        result.ok(f"5.1 RP configured for {from_alg} accepted {_a(from_alg)} ID Token ({before.reason})")
+        result.ok(f"5.1 RP configured for {from_alg} accepted {_a(from_alg)} {t} ({before.reason})")
 
         new = generate(to_alg, f"t5-{to_alg.lower()}")
         op.add_key(new)
@@ -362,32 +395,34 @@ def check_t5_downgrade(make_rp: RPFactory = ReferenceRP, from_alg: str = "ES256"
         result.note(f"rollover: OP publishes {new.kid} and still publishes {old.kid}; "
                     f"client and RP configuration changed to {to_alg}")
 
-        after = rp.validate(op.issue_id_token(client.client_id))
+        after = rp.validate(op.issue_token(client.client_id, token_type))
         if after.accepted:
-            result.ok(f"5.2 RP accepted {_a(to_alg)} ID Token after the change ({after.reason})")
+            result.ok(f"5.2 RP accepted {_a(to_alg)} {t} after the change ({after.reason})")
         else:
-            result.fail(f"5.2 RP rejected {_a(to_alg)} ID Token after its configuration changed to {to_alg} ({after.reason})")
+            result.fail(f"5.2 RP rejected {_a(to_alg)} {t} after its configuration changed to {to_alg} ({after.reason})")
 
-        downgrade = rp.validate(op.issue_id_token(client.client_id, kid=old.kid))
+        downgrade = rp.validate(op.issue_token(client.client_id, token_type, kid=old.kid))
         if downgrade.accepted:
-            result.fail(f"5.3 RP accepted {_a(from_alg)} ID Token signed by the old key {old.kid}, "
+            result.fail(f"5.3 RP accepted {_a(from_alg)} {t} signed by the old key {old.kid}, "
                         f"which is still published, after moving to {to_alg}")
         elif not after.accepted:
-            result.note(f"5.3 RP rejected the {from_alg} ID Token ({downgrade.reason}); "
+            result.note(f"5.3 RP rejected the {from_alg} {t} ({downgrade.reason}); "
                         "not meaningful, since it also rejected the valid token in 5.2")
         else:
-            result.ok(f"5.3 RP rejected {_a(from_alg)} ID Token signed by the still-published old key ({downgrade.reason})")
+            result.ok(f"5.3 RP rejected {_a(from_alg)} {t} signed by the still-published old key ({downgrade.reason})")
 
         rogue = generate(to_alg, "t5-rogue")  # never published
-        forged = rp.validate(rogue.sign(op.id_token_claims(client.client_id), kid=new.kid))
+        forged_token = rogue.sign(op.token_claims(client.client_id, token_type), kid=new.kid,
+                                  typ=token_type.typ)
+        forged = rp.validate(forged_token)
         if forged.accepted:
-            result.fail(f"5.4 RP accepted {_a(to_alg)} ID Token naming {new.kid} but signed by an unpublished key: "
-                        "it does not check ID Token signatures, so 5.3 passed on the alg header alone")
+            result.fail(f"5.4 RP accepted {_a(to_alg)} {t} naming {new.kid} but signed by an unpublished key: "
+                        f"it does not check {t} signatures, so 5.3 passed on the alg header alone")
         elif not after.accepted:
-            result.note(f"5.4 RP rejected {_a(to_alg)} ID Token signed by an unpublished key ({forged.reason}); "
+            result.note(f"5.4 RP rejected {_a(to_alg)} {t} signed by an unpublished key ({forged.reason}); "
                         "not meaningful, since it also rejected the valid token in 5.2")
         else:
-            result.ok(f"5.4 RP rejected {_a(to_alg)} ID Token signed by an unpublished key ({forged.reason})")
+            result.ok(f"5.4 RP rejected {_a(to_alg)} {t} signed by an unpublished key ({forged.reason})")
     finally:
         op.stop()
     return result
