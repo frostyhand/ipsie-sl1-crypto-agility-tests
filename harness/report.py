@@ -31,8 +31,9 @@ RUNS = [
     ("RP that does not check ID Token signatures", lambda: check_t5_downgrade(NoSignatureCheckRP)),
 ]
 
-# T1 and T5 again on tokens whose signatures every RP must check
-# (back-channel logout tokens and RFC 9068 JWT access tokens).
+# T1, T2, T3 and T5 again on tokens whose signatures every RP must check
+# (back-channel logout tokens and RFC 9068 JWT access tokens). T4 tests the
+# OP, not the RP, so it does not depend on the token type.
 for token_type in (LOGOUT_TOKEN, ACCESS_TOKEN):
     t = token_type.label
     RUNS += [
@@ -41,6 +42,13 @@ for token_type in (LOGOUT_TOKEN, ACCESS_TOKEN):
          lambda t=token_type: check_t1_unknown_key_type(RejectsWholeSetRP, token_type=t)),
         (f"RP that does not check {t} signatures",
          lambda t=token_type: check_t1_unknown_key_type(NoSignatureCheckRP, token_type=t)),
+        ("Reference RP", lambda t=token_type: check_t2_cache_bound(ReferenceRP, token_type=t)),
+        ("RP that trusts cache headers without a bound",
+         lambda t=token_type: check_t2_cache_bound(TrustsCacheHeadersRP, token_type=t)),
+        ("Reference RP", lambda t=token_type: check_t3_refetch(ReferenceRP, token_type=t)),
+        ("RP that never re-fetches", lambda t=token_type: check_t3_refetch(NoRefetchRP, token_type=t)),
+        ("RP without a re-fetch rate limit",
+         lambda t=token_type: check_t3_refetch(UnlimitedRefetchRP, token_type=t)),
         ("Reference RP", lambda t=token_type: check_t5_downgrade(ReferenceRP, token_type=t)),
         ("RP that accepts any algorithm its JWK Set can verify",
          lambda t=token_type: check_t5_downgrade(AcceptsAnyVerifiableAlgRP, token_type=t)),
