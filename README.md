@@ -5,8 +5,8 @@ Draft conformance tests for the crypto agility requirements proposed for the IPS
 | Test | Requirement | What it checks | Owner | Status |
 |---|---|---|---|---|
 | T1 Unknown key type | 1 | A JWK Set lists an RFC 9964 ML-DSA-44 key (kty AKP) before an ES256 key; the RP still accepts an ES256-signed token (ID Token, logout token or JWT access token) | Tejaswi Naidu | Implemented |
-| T2 Cache bound | 2 | Once a withdrawn key's maximum cache period has passed, the RP rejects an ID Token signed with it | Sahil Arora | Implemented |
-| T3 Re-fetch on unknown kid | 3 | The RP re-fetches the JWK Set for a newly published kid and accepts the ID Token; re-fetches are rate-limited | Sahil Arora | Implemented |
+| T2 Cache bound | 2 | Once a withdrawn key's maximum cache period has passed, the RP rejects a token (ID Token, logout token or JWT access token) signed with it | Sahil Arora | Implemented |
+| T3 Re-fetch on unknown kid | 3 | The RP re-fetches the JWK Set for a newly published kid and accepts the token (ID Token, logout token or JWT access token); re-fetches are rate-limited | Sahil Arora | Implemented |
 | T4 Algorithm change | 4 | Changing the RP's ID Token signing algorithm by configuration or RFC 7592 makes the OP sign the next ID Token with it | Sahil Arora | Implemented |
 | T5 Downgrade | 5 | With the old key still published, the RP rejects a token (ID Token, logout token or JWT access token) signed with an algorithm it no longer accepts | Tejaswi Naidu | Implemented |
 
@@ -24,7 +24,7 @@ Each check runs against a reference implementation, which must pass, and against
 
 **T1, unknown key type.** Each step runs on a fresh mock OP and RP. The OP publishes an ES256 key alone (1.1), after an RFC 9964 ML-DSA-44 key with kty `AKP` (1.2), and after a key whose kty is not registered at all (1.3), and the RP must accept an ES256 ID Token in every case. Step 1.3 keeps the test from depending on the RP's view of AKP in particular. In 1.4 the JWK Set is the one from 1.2 but the token is signed by a key the OP never published, and the RP must reject it. That shows the RP still checks signatures against the JWK Set: an RP that skips ID Token signature checks (OpenID Connect Core, Section 3.1.3.7, step 6) cannot fail 1.2 or 1.3, so T1 says nothing about it. If the RP rejected the set in 1.2, its rejection in 1.4 is reported as not meaningful.
 
-**T2, cache bound.** The mock OP publishes two keys and the RP validates a token, so it has the JWK Set cached. The OP then withdraws one key, and the test moves the shared clock 24 hours and one second forward. The RP must now reject a token signed with the withdrawn key, and still accept one signed with the key that remains. The test runs twice: once with `Cache-Control: max-age=604800` (seven days), and once with no cache headers at all, so an RP fails if it trusts a long max-age or assigns its own heuristic lifetime.
+**T2, cache bound.** The mock OP publishes two keys and the RP validates a token, so it has the JWK Set cached. The OP then withdraws one key, and the test moves the shared clock 24 hours and one second forward. The RP must now reject a token signed with the withdrawn key, and still accept one signed with the key that remains. The test runs twice: once with `Cache-Control: max-age=604800` (seven days), and once with no cache headers at all, so an RP fails if it trusts a long max-age or assigns its own heuristic lifetime. Before withdrawing the key, each run checks that the RP rejects a token naming a published kid but signed by a key the OP never published; an RP that accepts it does not check signatures against the JWK Set, so its handling of the withdrawn key would say nothing about its cache, and the test fails it at that step instead.
 
 **T3, re-fetch on an unknown kid.** While the RP's cached JWK Set is still fresh (one-day max-age, one hour in), the OP publishes a new key and signs a token with it. The RP must fetch the JWK Set again and accept the token. The test then sends 20 tokens naming kids that do not exist, over two seconds. The RP must reject them all and fetch the JWK Set at most once in that window (the reference RP re-fetches at most once a minute).
 
@@ -34,13 +34,13 @@ Each check runs against a reference implementation, which must pass, and against
 
 ## Token types
 
-Requirements 1 and 5 are about how an RP treats a JWK Set and the algorithms it accepts, not about ID Tokens as such, so T1 and T5 take the token type as a parameter (`token_type=`, from `harness/token_types.py`):
+Requirements 1, 2, 3 and 5 are about how an RP treats a JWK Set and the algorithms it accepts, not about ID Tokens as such, so T1, T2, T3 and T5 take the token type as a parameter (`token_type=`, from `harness/token_types.py`). T4 tests the OP rather than the RP, so it does not take one:
 
 - `ID_TOKEN` (the default).
 - `LOGOUT_TOKEN`: an OpenID Connect Back-Channel Logout 1.0 logout token, with `typ` `logout+jwt`, the back-channel logout event, `jti` and `sid`. Section 2.4 signs it with the same keys as ID Tokens, and Section 2.6 requires the RP to validate its signature the same way.
 - `ACCESS_TOKEN`: an RFC 9068 JWT access token, with `typ` `at+jwt`, `client_id`, `jti`, and the resource server as its audience. Section 4 requires the resource server to validate its signature with the keys the authorization server publishes.
 
-An RP that skips the ID Token signature check under Core Section 3.1.3.7, step 6 never uses the JWK Set for ID Tokens, so T1 and T5 cannot see its key handling through ID Tokens. Neither specification above has that exception, so running the same checks on logout tokens or access tokens observes the RP's JWK Set handling whatever it does with ID Tokens. The mock OP signs all three types for a client with the algorithm the client registered, from the same JWK Set, and the T5 rollover changes that algorithm for all of them.
+An RP that skips the ID Token signature check under Core Section 3.1.3.7, step 6 never uses the JWK Set for ID Tokens, so T1, T2, T3 and T5 cannot see its key handling through ID Tokens. Neither specification above has that exception, so running the same checks on logout tokens or access tokens observes the RP's JWK Set handling whatever it does with ID Tokens. The mock OP signs all three types for a client with the algorithm the client registered, from the same JWK Set, and the T5 rollover changes that algorithm for all of them.
 
 The reference RP also refuses a token of one type presented as another (an ID Token where a logout token is expected, a logout token where an access token is expected, and so on), by its `typ` header and its claims, so a check on one type cannot pass on another (`tests/test_token_types.py`).
 
@@ -48,7 +48,7 @@ The reference RP also refuses a token of one type presented as another (an ID To
 
 - `harness/mock_op.py`: a mock OP over HTTP on localhost: discovery, a JWK Set whose `Cache-Control` the test sets, an RFC 7592 client configuration endpoint, and a log of JWK Set fetches.
 - `harness/reference_rp.py`: an RP that follows the proposed requirements, built on PyJWT.
-- `harness/token_types.py`: the token types T1 and T5 run on: claims, `typ` header, audience and type-specific claim checks.
+- `harness/token_types.py`: the token types T1, T2, T3 and T5 run on: claims, `typ` header, audience and type-specific claim checks.
 - `harness/keys.py`: signing keys for the mock OP, and published-only keys for T1 (the ML-DSA-44 public key is in `harness/vectors/`).
 - `harness/controls.py`: non-conforming RPs and OPs, each breaking one requirement.
 - `harness/checks.py`: the T1 to T5 checks, each returning a step-by-step result.
@@ -57,7 +57,7 @@ The reference RP also refuses a token of one type presented as another (an ID To
 
 ## Testing your own RP or OP
 
-A check takes a factory for the implementation under test. For an RP, write an adapter with the same constructor as `ReferenceRP` (`issuer`, `client_id`, `clock`, `accepted_algs`) and a `validate(id_token)` method that returns a `Result`; for T5, also `set_accepted_algs(algs)`, which changes the algorithms the RP accepts the way an administrator would. To run T1 or T5 on logout tokens or access tokens, the constructor also takes `token_type`; the ID Token checks never pass it, so an adapter written for ID Tokens alone keeps working. The adapter has to let the test drive the RP's clock, because T2 observes the RP more than 24 hours after it fetched the JWK Set; for a library that reads the system clock, patch its time source or configure a shorter maximum and pass it as `max_cache_seconds`. For an OP, subclass `MockOP` so that `admin_set_alg`, the client configuration endpoint and `issue_id_token` drive the real OP.
+A check takes a factory for the implementation under test. For an RP, write an adapter with the same constructor as `ReferenceRP` (`issuer`, `client_id`, `clock`, `accepted_algs`) and a `validate(id_token)` method that returns a `Result`; for T5, also `set_accepted_algs(algs)`, which changes the algorithms the RP accepts the way an administrator would. To run T1, T2, T3 or T5 on logout tokens or access tokens, the constructor also takes `token_type`; the ID Token checks never pass it, so an adapter written for ID Tokens alone keeps working. The adapter has to let the test drive the RP's clock, because T2 observes the RP more than 24 hours after it fetched the JWK Set; for a library that reads the system clock, patch its time source or configure a shorter maximum and pass it as `max_cache_seconds`. For an OP, subclass `MockOP` so that `admin_set_alg`, the client configuration endpoint and `issue_id_token` drive the real OP.
 
 ## Contributing
 

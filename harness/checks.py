@@ -6,8 +6,8 @@ reference implementations, the non-conforming controls, or an adapter for
 a real RP or OP.
 
   make_rp(issuer, client_id, clock, accepted_algs) -> object with validate(token)
-      (T5 also calls set_accepted_algs(algs) on it; T1 and T5 run on another
-      token type also pass token_type=..., see harness/token_types.py)
+      (T5 also calls set_accepted_algs(algs) on it; T1, T2, T3 and T5 run on
+      another token type also pass token_type=..., see harness/token_types.py)
   make_op(clock) -> MockOP (or a subclass that drives a real OP)
 """
 
@@ -152,13 +152,24 @@ def check_t1_unknown_key_type(make_rp: RPFactory = ReferenceRP,
 # T2: cache bound (requirement 2)
 
 def check_t2_cache_bound(make_rp: RPFactory = ReferenceRP,
-                         max_cache_seconds: float = MAX_CACHE_SECONDS) -> CheckResult:
+                         max_cache_seconds: float = MAX_CACHE_SECONDS,
+                         token_type: TokenType = ID_TOKEN) -> CheckResult:
     """A key withdrawn from the JWK Set must stop being accepted once the
     maximum cache period has passed, whatever the OP's cache headers said.
 
     Run twice: with an explicit max-age of seven days, and with no
-    explicit freshness at all."""
-    result = CheckResult("T2 cache bound (requirement 2)")
+    explicit freshness at all. In each run the RP must first reject a
+    token that names a published kid but is signed by a key the OP never
+    published; an RP that accepts it does not check signatures against the
+    JWK Set, so what it does with a withdrawn key says nothing about its
+    cache.
+
+    token_type selects the token the RP validates: an ID Token (default),
+    a back-channel logout token or an RFC 9068 JWT access token. The cache
+    bound is about the JWK Set, so it applies to every token the RP checks
+    against it."""
+    t = token_type.label
+    result = CheckResult(f"T2 cache bound{_on(token_type)} (requirement 2)")
     scenarios = [
         ("Cache-Control: max-age=604800 (7 days)", "public, max-age=604800"),
         ("no Cache-Control header", None),
@@ -168,31 +179,41 @@ def check_t2_cache_bound(make_rp: RPFactory = ReferenceRP,
         op = MockOP(clock).start()
         try:
             old, new = generate("ES256", "t2-old"), generate("ES256", "t2-new")
+            rogue = generate("ES256", "t2-rogue")  # never published
             op.add_key(old)
             op.add_key(new)
             op.cache_control = cache_control
             client = op.register("t2-client", "ES256")
-            rp = make_rp(op.issuer, client.client_id, clock, accepted_algs=["ES256"])
+            rp = _make_rp(make_rp, op.issuer, client.client_id, clock, ["ES256"], token_type)
 
-            first = rp.validate(op.issue_id_token(client.client_id, kid=old.kid))
+            first = rp.validate(op.issue_token(client.client_id, token_type, kid=old.kid))
             if not first.accepted:
-                result.fail(f"[{label}] setup: RP rejected a token signed with a published key ({first.reason})")
+                result.fail(f"[{label}] setup: RP rejected {_a_word(t)} signed with a published key ({first.reason})")
                 continue
+            forged = rp.validate(rogue.sign(op.token_claims(client.client_id, token_type),
+                                            kid=old.kid, typ=token_type.typ))
+            if forged.accepted:
+                result.fail(f"[{label}] RP accepted {_a_word(t)} naming {old.kid} but signed by an unpublished key: "
+                            f"it does not check {t} signatures against the JWK Set, so the cache steps "
+                            "say nothing about its cache")
+                continue
+            result.ok(f"[{label}] RP rejected {_a_word(t)} signed by an unpublished key ({forged.reason})")
+
             op.withdraw(old.kid)
             clock.advance(max_cache_seconds + 1)
             fetches_before = len(op.jwks_fetches)
-            after = rp.validate(op.issue_id_token(client.client_id, kid=old.kid))
+            after = rp.validate(op.issue_token(client.client_id, token_type, kid=old.kid))
             refetched = len(op.jwks_fetches) > fetches_before
             if after.accepted:
                 result.fail(f"[{label}] RP still accepted the withdrawn key {max_cache_seconds + 1:.0f}s after fetching the JWK Set")
             else:
                 result.ok(f"[{label}] RP rejected the withdrawn key after the maximum cache period "
                           f"({'re-fetched the JWK Set' if refetched else 'no re-fetch seen'}: {after.reason})")
-            still_valid = rp.validate(op.issue_id_token(client.client_id, kid=new.kid))
+            still_valid = rp.validate(op.issue_token(client.client_id, token_type, kid=new.kid))
             if still_valid.accepted:
-                result.ok(f"[{label}] RP still accepted a token signed with the key that remained published")
+                result.ok(f"[{label}] RP still accepted {_a_word(t)} signed with the key that remained published")
             else:
-                result.fail(f"[{label}] RP rejected a token signed with a key that is still published ({still_valid.reason})")
+                result.fail(f"[{label}] RP rejected {_a_word(t)} signed with a key that is still published ({still_valid.reason})")
         finally:
             op.stop()
     return result
@@ -201,12 +222,19 @@ def check_t2_cache_bound(make_rp: RPFactory = ReferenceRP,
 # T3: re-fetch on an unknown kid, rate-limited (requirement 3)
 
 def check_t3_refetch(make_rp: RPFactory = ReferenceRP, burst: int = 20,
-                     min_refetch_seconds: float = MIN_REFETCH_SECONDS) -> CheckResult:
+                     min_refetch_seconds: float = MIN_REFETCH_SECONDS,
+                     token_type: TokenType = ID_TOKEN) -> CheckResult:
     """While its cached JWK Set is still fresh, the RP must fetch it again
     for a token that names a newly published kid, and accept the token. A
     burst of tokens naming kids that do not exist must not cause more than
-    one fetch per rate-limit interval."""
-    result = CheckResult("T3 re-fetch on unknown kid (requirement 3)")
+    one fetch per rate-limit interval.
+
+    token_type selects the token the RP validates: an ID Token (default),
+    a back-channel logout token or an RFC 9068 JWT access token. A forged
+    logout token or access token can trigger a fetch just as a forged ID
+    Token can, so the rate limit applies to all three."""
+    t = token_type.label
+    result = CheckResult(f"T3 re-fetch on unknown kid{_on(token_type)} (requirement 3)")
     clock = FakeClock()
     op = MockOP(clock).start()
     try:
@@ -214,24 +242,24 @@ def check_t3_refetch(make_rp: RPFactory = ReferenceRP, burst: int = 20,
         first = generate("ES256", "t3-first")
         op.add_key(first)
         client = op.register("t3-client", "ES256")
-        rp = make_rp(op.issuer, client.client_id, clock, accepted_algs=["ES256"])
-        warm = rp.validate(op.issue_id_token(client.client_id, kid=first.kid))
+        rp = _make_rp(make_rp, op.issuer, client.client_id, clock, ["ES256"], token_type)
+        warm = rp.validate(op.issue_token(client.client_id, token_type, kid=first.kid))
         if not warm.accepted:
-            result.fail(f"setup: RP rejected a token signed with a published key ({warm.reason})")
+            result.fail(f"setup: RP rejected {_a_word(t)} signed with a published key ({warm.reason})")
             return result
 
         clock.advance(3600)  # well inside the one-day freshness lifetime
         added = generate("ES256", "t3-added")
         op.add_key(added)
         fetches_before = len(op.jwks_fetches)
-        new_token = rp.validate(op.issue_id_token(client.client_id, kid=added.kid))
+        new_token = rp.validate(op.issue_token(client.client_id, token_type, kid=added.kid))
         refetched = len(op.jwks_fetches) - fetches_before
         if new_token.accepted and refetched >= 1:
-            result.ok("RP fetched the JWK Set again for an unfamiliar kid and accepted the token")
+            result.ok(f"RP fetched the JWK Set again for an unfamiliar kid and accepted the {t}")
         elif new_token.accepted:
-            result.fail("RP accepted the new key without a fetch the mock OP could see")
+            result.fail(f"RP accepted {_a_word(t)} signed with the new key without a fetch the mock OP could see")
         else:
-            result.fail(f"RP rejected a token signed with a newly published key ({new_token.reason})")
+            result.fail(f"RP rejected {_a_word(t)} signed with a newly published key ({new_token.reason})")
 
         rogue = generate("ES256", "t3-rogue")  # never published
         op.add_key(rogue, publish=False)
@@ -239,21 +267,22 @@ def check_t3_refetch(make_rp: RPFactory = ReferenceRP, burst: int = 20,
         fetches_before = len(op.jwks_fetches)
         accepted = 0
         for i in range(burst):
-            token = rogue.sign(op.id_token_claims(client.client_id), kid=f"unknown-{i}")
+            token = rogue.sign(op.token_claims(client.client_id, token_type), kid=f"unknown-{i}",
+                               typ=token_type.typ)
             if rp.validate(token).accepted:
                 accepted += 1
             clock.advance(0.1)
         burst_fetches = len(op.jwks_fetches) - fetches_before
         if accepted:
-            result.fail(f"RP accepted {accepted} token(s) naming kids that are not in the JWK Set")
+            result.fail(f"RP accepted {accepted} {t}(s) naming kids that are not in the JWK Set")
         else:
-            result.ok(f"RP rejected all {burst} tokens naming unknown kids")
+            result.ok(f"RP rejected all {burst} {t}s naming unknown kids")
         window = burst * 0.1
         allowed = 1 + int(window // min_refetch_seconds)
         if burst_fetches <= allowed:
-            result.ok(f"those {burst} tokens caused {burst_fetches} JWK Set fetch(es) in {window:.0f}s (limit {allowed})")
+            result.ok(f"those {burst} {t}s caused {burst_fetches} JWK Set fetch(es) in {window:.0f}s (limit {allowed})")
         else:
-            result.fail(f"those {burst} tokens caused {burst_fetches} JWK Set fetches in {window:.0f}s (limit {allowed})")
+            result.fail(f"those {burst} {t}s caused {burst_fetches} JWK Set fetches in {window:.0f}s (limit {allowed})")
     finally:
         op.stop()
     return result
