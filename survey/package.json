@@ -1,0 +1,11 @@
+{
+  "name": "jwks-caching-survey",
+  "private": true,
+  "description": "Node drivers for the JWK Set caching survey",
+  "dependencies": {
+    "aws-jwt-verify": "5.2.1",
+    "jose": "6.3.1",
+    "jsonwebtoken": "9.0.3",
+    "jwks-rsa": "4.1.0"
+  }
+}

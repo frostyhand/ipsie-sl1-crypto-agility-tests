@@ -62,3 +62,7 @@ A check takes a factory for the implementation under test. For an RP, write an a
 ## Contributing
 
 Pull requests are welcome from IPSIE working group participants who have signed the OpenID Foundation contribution agreement. Discussion happens on the IPSIE mailing list and in openid/ipsie-openid-sl1#16.
+
+## JWK Set caching survey
+
+`survey/` measures what widely used JWT libraries do with their default options when an OP's JWK Set changes: whether they read `Cache-Control`, how long they cache, whether a withdrawn key is still accepted after 24 hours (the T2 bound), and whether they re-fetch, rate-limited, for an unknown `kid` (T3). See `survey/README.md`.

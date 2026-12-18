@@ -1,0 +1,716 @@
+[
+ {
+  "library": "PyJWT (PyJWKClient)",
+  "version": "2.15.0",
+  "fake_clock": true,
+  "A_short_max_age": {
+   "accepted": [
+    true,
+    true
+   ],
+   "fetches": [
+    1,
+    1
+   ],
+   "refetched_after_3s": false,
+   "errors": []
+  },
+  "B_long_max_age": {
+   "warm_ok": true,
+   "first_refetch_at_or_before": "5 min",
+   "trace": [
+    [
+     "1 min",
+     1,
+     true
+    ],
+    [
+     "5 min",
+     2,
+     true
+    ],
+    [
+     "10 min",
+     3,
+     true
+    ],
+    [
+     "1 h",
+     4,
+     true
+    ],
+    [
+     "12 h",
+     5,
+     true
+    ],
+    [
+     "24 h",
+     6,
+     true
+    ],
+    [
+     "7 d",
+     7,
+     true
+    ]
+   ]
+  },
+  "C_no_header": {
+   "warm_ok": true,
+   "first_refetch_at_or_before": "5 min",
+   "trace": [
+    [
+     "1 min",
+     1,
+     true
+    ],
+    [
+     "5 min",
+     2,
+     true
+    ],
+    [
+     "10 min",
+     3,
+     true
+    ],
+    [
+     "1 h",
+     4,
+     true
+    ],
+    [
+     "12 h",
+     5,
+     true
+    ],
+    [
+     "24 h",
+     6,
+     true
+    ],
+    [
+     "7 d",
+     7,
+     true
+    ]
+   ]
+  },
+  "F_withdrawn_key_after_24h": {
+   "warm_ok": [
+    true,
+    true
+   ],
+   "withdrawn_key_still_accepted": false,
+   "remaining_key_accepted": true
+  },
+  "D_unknown_kid": {
+   "warm_ok": true,
+   "waited": "31 s (fake clock)",
+   "new_key_accepted": true,
+   "fetches_for_new_key": 1,
+   "error": null
+  },
+  "E_burst": {
+   "tokens": 20,
+   "fetches": 1,
+   "accepted": 0
+  }
+ },
+ {
+  "library": "google-auth (id_token.verify_token)",
+  "version": "2.63.7",
+  "fake_clock": true,
+  "A_short_max_age": {
+   "accepted": [
+    true,
+    true
+   ],
+   "fetches": [
+    1,
+    2
+   ],
+   "refetched_after_3s": true,
+   "errors": []
+  },
+  "B_long_max_age": {
+   "warm_ok": true,
+   "first_refetch_at_or_before": "1 min",
+   "trace": [
+    [
+     "1 min",
+     3,
+     true
+    ],
+    [
+     "5 min",
+     5,
+     true
+    ],
+    [
+     "10 min",
+     7,
+     true
+    ],
+    [
+     "1 h",
+     9,
+     true
+    ],
+    [
+     "12 h",
+     11,
+     true
+    ],
+    [
+     "24 h",
+     13,
+     true
+    ],
+    [
+     "7 d",
+     15,
+     true
+    ]
+   ]
+  },
+  "C_no_header": {
+   "warm_ok": true,
+   "first_refetch_at_or_before": "1 min",
+   "trace": [
+    [
+     "1 min",
+     3,
+     true
+    ],
+    [
+     "5 min",
+     5,
+     true
+    ],
+    [
+     "10 min",
+     7,
+     true
+    ],
+    [
+     "1 h",
+     9,
+     true
+    ],
+    [
+     "12 h",
+     11,
+     true
+    ],
+    [
+     "24 h",
+     13,
+     true
+    ],
+    [
+     "7 d",
+     15,
+     true
+    ]
+   ]
+  },
+  "F_withdrawn_key_after_24h": {
+   "warm_ok": [
+    true,
+    true
+   ],
+   "withdrawn_key_still_accepted": false,
+   "remaining_key_accepted": true
+  },
+  "D_unknown_kid": {
+   "warm_ok": true,
+   "waited": "31 s (fake clock)",
+   "new_key_accepted": true,
+   "fetches_for_new_key": 1,
+   "error": null
+  },
+  "E_burst": {
+   "tokens": 20,
+   "fetches": 20,
+   "accepted": 0
+  }
+ },
+ {
+  "library": "jose (createRemoteJWKSet)",
+  "version": "6.3.1",
+  "fake_clock": true,
+  "A_short_max_age": {
+   "accepted": [
+    true,
+    true
+   ],
+   "fetches": [
+    1,
+    1
+   ],
+   "refetched_after_3s": false,
+   "errors": []
+  },
+  "B_long_max_age": {
+   "warm_ok": true,
+   "first_refetch_at_or_before": "10 min",
+   "trace": [
+    [
+     "1 min",
+     1,
+     true
+    ],
+    [
+     "5 min",
+     1,
+     true
+    ],
+    [
+     "10 min",
+     2,
+     true
+    ],
+    [
+     "1 h",
+     3,
+     true
+    ],
+    [
+     "12 h",
+     4,
+     true
+    ],
+    [
+     "24 h",
+     5,
+     true
+    ],
+    [
+     "7 d",
+     6,
+     true
+    ]
+   ]
+  },
+  "C_no_header": {
+   "warm_ok": true,
+   "first_refetch_at_or_before": "10 min",
+   "trace": [
+    [
+     "1 min",
+     1,
+     true
+    ],
+    [
+     "5 min",
+     1,
+     true
+    ],
+    [
+     "10 min",
+     2,
+     true
+    ],
+    [
+     "1 h",
+     3,
+     true
+    ],
+    [
+     "12 h",
+     4,
+     true
+    ],
+    [
+     "24 h",
+     5,
+     true
+    ],
+    [
+     "7 d",
+     6,
+     true
+    ]
+   ]
+  },
+  "F_withdrawn_key_after_24h": {
+   "warm_ok": [
+    true,
+    true
+   ],
+   "withdrawn_key_still_accepted": false,
+   "remaining_key_accepted": true
+  },
+  "D_unknown_kid": {
+   "warm_ok": true,
+   "waited": "31 s (fake clock)",
+   "new_key_accepted": true,
+   "fetches_for_new_key": 1,
+   "error": null
+  },
+  "E_burst": {
+   "tokens": 20,
+   "fetches": 1,
+   "accepted": 0
+  }
+ },
+ {
+  "library": "jwks-rsa",
+  "version": "4.1.0",
+  "fake_clock": true,
+  "A_short_max_age": {
+   "accepted": [
+    true,
+    true
+   ],
+   "fetches": [
+    1,
+    1
+   ],
+   "refetched_after_3s": false,
+   "errors": []
+  },
+  "B_long_max_age": {
+   "warm_ok": true,
+   "first_refetch_at_or_before": "10 min",
+   "trace": [
+    [
+     "1 min",
+     1,
+     true
+    ],
+    [
+     "5 min",
+     1,
+     true
+    ],
+    [
+     "10 min",
+     2,
+     true
+    ],
+    [
+     "1 h",
+     3,
+     true
+    ],
+    [
+     "12 h",
+     4,
+     true
+    ],
+    [
+     "24 h",
+     5,
+     true
+    ],
+    [
+     "7 d",
+     6,
+     true
+    ]
+   ]
+  },
+  "C_no_header": {
+   "warm_ok": true,
+   "first_refetch_at_or_before": "10 min",
+   "trace": [
+    [
+     "1 min",
+     1,
+     true
+    ],
+    [
+     "5 min",
+     1,
+     true
+    ],
+    [
+     "10 min",
+     2,
+     true
+    ],
+    [
+     "1 h",
+     3,
+     true
+    ],
+    [
+     "12 h",
+     4,
+     true
+    ],
+    [
+     "24 h",
+     5,
+     true
+    ],
+    [
+     "7 d",
+     6,
+     true
+    ]
+   ]
+  },
+  "F_withdrawn_key_after_24h": {
+   "warm_ok": [
+    true,
+    true
+   ],
+   "withdrawn_key_still_accepted": false,
+   "remaining_key_accepted": true
+  },
+  "D_unknown_kid": {
+   "warm_ok": true,
+   "waited": "31 s (fake clock)",
+   "new_key_accepted": true,
+   "fetches_for_new_key": 1,
+   "error": null
+  },
+  "E_burst": {
+   "tokens": 20,
+   "fetches": 20,
+   "accepted": 0
+  }
+ },
+ {
+  "library": "aws-jwt-verify (JwtVerifier)",
+  "version": "5.2.1",
+  "fake_clock": true,
+  "A_short_max_age": {
+   "accepted": [
+    true,
+    true
+   ],
+   "fetches": [
+    1,
+    1
+   ],
+   "refetched_after_3s": false,
+   "errors": []
+  },
+  "B_long_max_age": {
+   "warm_ok": true,
+   "first_refetch_at_or_before": "never (within 7 d)",
+   "trace": [
+    [
+     "1 min",
+     1,
+     true
+    ],
+    [
+     "5 min",
+     1,
+     true
+    ],
+    [
+     "10 min",
+     1,
+     true
+    ],
+    [
+     "1 h",
+     1,
+     true
+    ],
+    [
+     "12 h",
+     1,
+     true
+    ],
+    [
+     "24 h",
+     1,
+     true
+    ],
+    [
+     "7 d",
+     1,
+     true
+    ]
+   ]
+  },
+  "C_no_header": {
+   "warm_ok": true,
+   "first_refetch_at_or_before": "never (within 7 d)",
+   "trace": [
+    [
+     "1 min",
+     1,
+     true
+    ],
+    [
+     "5 min",
+     1,
+     true
+    ],
+    [
+     "10 min",
+     1,
+     true
+    ],
+    [
+     "1 h",
+     1,
+     true
+    ],
+    [
+     "12 h",
+     1,
+     true
+    ],
+    [
+     "24 h",
+     1,
+     true
+    ],
+    [
+     "7 d",
+     1,
+     true
+    ]
+   ]
+  },
+  "F_withdrawn_key_after_24h": {
+   "warm_ok": [
+    true,
+    true
+   ],
+   "withdrawn_key_still_accepted": true,
+   "remaining_key_accepted": true
+  },
+  "D_unknown_kid": {
+   "warm_ok": true,
+   "waited": "31 s (fake clock)",
+   "new_key_accepted": true,
+   "fetches_for_new_key": 1,
+   "error": null
+  },
+  "E_burst": {
+   "tokens": 20,
+   "fetches": 1,
+   "accepted": 0
+  }
+ },
+ {
+  "library": "cryptojwt (KeyJar)",
+  "version": "1.11.0",
+  "fake_clock": true,
+  "A_short_max_age": {
+   "accepted": [
+    true,
+    true
+   ],
+   "fetches": [
+    1,
+    1
+   ],
+   "refetched_after_3s": false,
+   "errors": []
+  },
+  "B_long_max_age": {
+   "warm_ok": true,
+   "first_refetch_at_or_before": "5 min",
+   "trace": [
+    [
+     "1 min",
+     1,
+     true
+    ],
+    [
+     "5 min",
+     2,
+     true
+    ],
+    [
+     "10 min",
+     3,
+     true
+    ],
+    [
+     "1 h",
+     4,
+     true
+    ],
+    [
+     "12 h",
+     5,
+     true
+    ],
+    [
+     "24 h",
+     6,
+     true
+    ],
+    [
+     "7 d",
+     7,
+     true
+    ]
+   ]
+  },
+  "C_no_header": {
+   "warm_ok": true,
+   "first_refetch_at_or_before": "5 min",
+   "trace": [
+    [
+     "1 min",
+     1,
+     true
+    ],
+    [
+     "5 min",
+     2,
+     true
+    ],
+    [
+     "10 min",
+     3,
+     true
+    ],
+    [
+     "1 h",
+     4,
+     true
+    ],
+    [
+     "12 h",
+     5,
+     true
+    ],
+    [
+     "24 h",
+     6,
+     true
+    ],
+    [
+     "7 d",
+     7,
+     true
+    ]
+   ]
+  },
+  "F_withdrawn_key_after_24h": {
+   "warm_ok": [
+    true,
+    true
+   ],
+   "withdrawn_key_still_accepted": false,
+   "remaining_key_accepted": true
+  },
+  "D_unknown_kid": {
+   "warm_ok": true,
+   "waited": "31 s (fake clock)",
+   "new_key_accepted": false,
+   "fetches_for_new_key": 0,
+   "error": "no matching key"
+  },
+  "E_burst": {
+   "tokens": 20,
+   "fetches": 0,
+   "accepted": 0
+  }
+ }
+]
