@@ -229,6 +229,13 @@ def check_t3_refetch(make_rp: RPFactory = ReferenceRP, burst: int = 20,
     burst of tokens naming kids that do not exist must not cause more than
     one fetch per rate-limit interval.
 
+    Before that, the RP must reject a token that names its cached kid but
+    is signed by a key the OP never published. An RP that accepts it does
+    not check signatures against the JWK Set: it would accept the new key's
+    token without fetching anything, and pass the rate limit only because
+    it never fetches, so the later steps say nothing about its re-fetching
+    and the check stops there.
+
     token_type selects the token the RP validates: an ID Token (default),
     a back-channel logout token or an RFC 9068 JWT access token. A forged
     logout token or access token can trigger a fetch just as a forged ID
@@ -247,6 +254,16 @@ def check_t3_refetch(make_rp: RPFactory = ReferenceRP, burst: int = 20,
         if not warm.accepted:
             result.fail(f"setup: RP rejected {_a_word(t)} signed with a published key ({warm.reason})")
             return result
+
+        forger = generate("ES256", "t3-forger")  # never published
+        forged = rp.validate(forger.sign(op.token_claims(client.client_id, token_type),
+                                         kid=first.kid, typ=token_type.typ))
+        if forged.accepted:
+            result.fail(f"RP accepted {_a_word(t)} naming {first.kid} but signed by an unpublished key: "
+                        f"it does not check {t} signatures against the JWK Set, so the re-fetch and "
+                        "rate limit steps say nothing about it")
+            return result
+        result.ok(f"RP rejected {_a_word(t)} signed by an unpublished key ({forged.reason})")
 
         clock.advance(3600)  # well inside the one-day freshness lifetime
         added = generate("ES256", "t3-added")

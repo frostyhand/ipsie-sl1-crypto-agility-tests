@@ -34,9 +34,23 @@ def test_detects_rp_without_a_rate_limit(token_type):
 
 @token_types
 def test_detects_rp_that_does_not_check_signatures(token_type):
+    """An RP that does not check signatures would accept the new key's token
+    without a fetch and pass the rate limit by never fetching; the guard
+    step names the real reason and the later steps are not run."""
     result = check_t3_refetch(NoSignatureCheckRP, token_type=token_type)
     assert not result.passed, result.report()
-    assert any(s.startswith("FAIL") and "naming kids that are not in the JWK Set" in s for s in result.steps), result.report()
+    assert any(s.startswith("FAIL") and "does not check" in s for s in result.steps), result.report()
+    assert not any("without a fetch" in s for s in result.steps), result.report()
+    assert not any("JWK Set fetch" in s for s in result.steps), result.report()
+
+
+@token_types
+def test_guard_step_passes_for_controls_that_check_signatures(token_type):
+    """The re-fetch controls do check signatures, so they pass the guard and
+    fail at the re-fetch or rate limit step, as before."""
+    for control in (NoRefetchRP, UnlimitedRefetchRP):
+        result = check_t3_refetch(control, token_type=token_type)
+        assert any(s.startswith("PASS") and "unpublished key" in s for s in result.steps), result.report()
 
 
 def test_adapter_without_token_type_still_runs_on_id_tokens():
