@@ -225,9 +225,13 @@ def check_t3_refetch(make_rp: RPFactory = ReferenceRP, burst: int = 20,
                      min_refetch_seconds: float = MIN_REFETCH_SECONDS,
                      token_type: TokenType = ID_TOKEN) -> CheckResult:
     """While its cached JWK Set is still fresh, the RP must fetch it again
-    for a token that names a newly published kid, and accept the token. A
-    burst of tokens naming kids that do not exist must not cause more than
-    one fetch per rate-limit interval.
+    for a token that names a newly published kid, and accept the token.
+    The OP then moves its jwks_uri and publishes a key only at the new
+    location, while the old location still serves the old keys: the RP
+    must retrieve the metadata again, fetch the JWK Set from the new
+    jwks_uri, and accept the token. A burst of tokens naming kids that do
+    not exist must not cause more than one JWK Set fetch, or more than one
+    metadata fetch, per rate-limit interval.
 
     Before that, the RP must reject a token that names its cached kid but
     is signed by a key the OP never published. An RP that accepts it does
@@ -278,10 +282,32 @@ def check_t3_refetch(make_rp: RPFactory = ReferenceRP, burst: int = 20,
         else:
             result.fail(f"RP rejected {_a_word(t)} signed with a newly published key ({new_token.reason})")
 
+        clock.advance(min_refetch_seconds + 1)
+        old_path = op.jwks_path
+        op.move_jwks_uri("/jwks-moved")
+        moved = generate("ES256", "t3-moved")
+        op.add_key(moved)  # published at the new jwks_uri only
+        metadata_before = len(op.metadata_fetches)
+        moved_token = rp.validate(op.issue_token(client.client_id, token_type, kid=moved.kid))
+        read_metadata = len(op.metadata_fetches) - metadata_before
+        read_new_uri = len(op.jwks_fetches_by_path.get(op.jwks_path, []))
+        if moved_token.accepted and read_metadata >= 1 and read_new_uri >= 1:
+            result.ok(f"after the OP moved its jwks_uri, RP retrieved the metadata again, fetched the "
+                      f"JWK Set from the new jwks_uri and accepted {_a_word(t)} signed with a key "
+                      "published only there")
+        elif moved_token.accepted:
+            result.fail(f"RP accepted {_a_word(t)} signed with a key published only at the moved jwks_uri "
+                        "without a metadata and JWK Set fetch the mock OP could see")
+        else:
+            result.fail(f"after the OP moved its jwks_uri from {old_path} to {op.jwks_path}, RP rejected "
+                        f"{_a_word(t)} signed with a key published only at the new location "
+                        f"({moved_token.reason})")
+
         rogue = generate("ES256", "t3-rogue")  # never published
         op.add_key(rogue, publish=False)
         clock.advance(min_refetch_seconds + 1)
         fetches_before = len(op.jwks_fetches)
+        metadata_before = len(op.metadata_fetches)
         accepted = 0
         for i in range(burst):
             token = rogue.sign(op.token_claims(client.client_id, token_type), kid=f"unknown-{i}",
@@ -290,6 +316,7 @@ def check_t3_refetch(make_rp: RPFactory = ReferenceRP, burst: int = 20,
                 accepted += 1
             clock.advance(0.1)
         burst_fetches = len(op.jwks_fetches) - fetches_before
+        burst_metadata = len(op.metadata_fetches) - metadata_before
         if accepted:
             result.fail(f"RP accepted {accepted} {t}(s) naming kids that are not in the JWK Set")
         else:
@@ -300,6 +327,10 @@ def check_t3_refetch(make_rp: RPFactory = ReferenceRP, burst: int = 20,
             result.ok(f"those {burst} {t}s caused {burst_fetches} JWK Set fetch(es) in {window:.0f}s (limit {allowed})")
         else:
             result.fail(f"those {burst} {t}s caused {burst_fetches} JWK Set fetches in {window:.0f}s (limit {allowed})")
+        if burst_metadata <= allowed:
+            result.ok(f"those {burst} {t}s caused {burst_metadata} metadata fetch(es) in {window:.0f}s (limit {allowed})")
+        else:
+            result.fail(f"those {burst} {t}s caused {burst_metadata} metadata fetches in {window:.0f}s (limit {allowed})")
     finally:
         op.stop()
     return result

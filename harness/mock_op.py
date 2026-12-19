@@ -2,8 +2,9 @@
 
 The mock OP serves discovery metadata, a JWK Set whose Cache-Control
 header the test sets, and an RFC 7592 client configuration endpoint. It
-logs every JWK Set fetch with the time on the shared clock, so a test can
-see when the RP under test went back to the OP.
+logs every JWK Set and metadata fetch with the time on the shared clock,
+so a test can see when the RP under test went back to the OP. The test can
+also move the JWK Set to a new jwks_uri (move_jwks_uri).
 
 It also serves as the reference OP for T4: an OP that lets a Relying Party
 change its ID Token signing algorithm without re-registering.
@@ -49,6 +50,10 @@ class MockOP:
         self.published: list[str] = []
         self.cache_control: str | None = None
         self.jwks_fetches: list[float] = []
+        self.jwks_fetches_by_path: dict[str, list[float]] = {}
+        self.metadata_fetches: list[float] = []
+        self.jwks_path = "/jwks"
+        self.previous_jwks: dict[str, dict[str, Any]] = {}
         self.clients: dict[str, Client] = {}
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -113,6 +118,18 @@ class MockOP:
     def jwks(self) -> dict[str, Any]:
         return {"keys": [self.all_keys[kid].public_jwk() for kid in self.published]}
 
+    def move_jwks_uri(self, new_path: str) -> None:
+        """Serve the JWK Set at new_path and name it as jwks_uri in the
+        metadata. The previous location keeps serving the JWK Set as it was
+        at the move, so keys published afterwards appear only at the new
+        location."""
+        self.previous_jwks[self.jwks_path] = self.jwks()
+        self.jwks_path = new_path
+
+    @property
+    def jwks_uri(self) -> str:
+        return f"{self.issuer}{self.jwks_path}"
+
     # Clients
 
     def register(self, client_id: str, alg: str) -> Client:
@@ -168,14 +185,17 @@ class MockOP:
 
     def _handle(self, method: str, path: str, headers: Any, raw: bytes | None):
         if method == "GET" and path == "/.well-known/openid-configuration":
+            self.metadata_fetches.append(self.clock())
             return 200, {
                 "issuer": self.issuer,
-                "jwks_uri": f"{self.issuer}/jwks",
+                "jwks_uri": self.jwks_uri,
                 "id_token_signing_alg_values_supported": self.supported_algs(),
             }, self._cache_headers()
-        if method == "GET" and path == "/jwks":
+        if method == "GET" and (path == self.jwks_path or path in self.previous_jwks):
             self.jwks_fetches.append(self.clock())
-            return 200, self.jwks(), self._cache_headers()
+            self.jwks_fetches_by_path.setdefault(path, []).append(self.clock())
+            body = self.jwks() if path == self.jwks_path else self.previous_jwks[path]
+            return 200, body, self._cache_headers()
         if path.startswith("/register/"):
             return self._client_configuration(method, path.split("/", 2)[2], headers, raw)
         return 404, {"error": "not_found"}, {}
