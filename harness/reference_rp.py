@@ -12,8 +12,9 @@ Requirements it implements (openid/ipsie-openid-sl1#16):
    without explicit freshness is re-validated, at most once per
    MIN_REFETCH_SECONDS.
 3. Retrieve the JWK Set again when an ID Token names a kid that is not in
-   the cached copy (OpenID Connect Core, Section 10.1.1), at most once per
-   MIN_REFETCH_SECONDS.
+   the cached copy (OpenID Connect Core, Section 10.1.1) and, if the kid
+   is still not found, retrieve the metadata again and then the JWK Set
+   from its current jwks_uri, all at most once per MIN_REFETCH_SECONDS.
 5. Accept only the algorithms in its configuration, which can be changed
    without a code change (set_accepted_algs).
 
@@ -112,14 +113,30 @@ class ReferenceRP:
     def may_refetch_for_unknown_kid(self) -> bool:
         return self.clock() - self._last_fetch >= self.min_refetch_seconds
 
+    def rediscover(self) -> bool:
+        """Retrieve the metadata again and, if its jwks_uri has changed,
+        the JWK Set from the new location. Returns whether it changed.
+        Called only when a re-fetched JWK Set still lacks the kid, so a
+        forged kid costs a metadata request only once per rate-limit
+        interval."""
+        previous = self._jwks_uri
+        self._fetch_metadata()
+        if self._jwks_uri == previous:
+            return False
+        self._refresh()
+        return True
+
     # Fetching
+
+    def _fetch_metadata(self) -> None:
+        _, _, discovery = http_get(f"{self.issuer}/.well-known/openid-configuration")
+        self._jwks_uri = discovery["jwks_uri"]
+        self._discovery_fetched_at = self.clock()
 
     def _refresh(self) -> None:
         now = self.clock()
         if self._jwks_uri is None or now - (self._discovery_fetched_at or now) >= self.max_cache_seconds:
-            _, _, discovery = http_get(f"{self.issuer}/.well-known/openid-configuration")
-            self._jwks_uri = discovery["jwks_uri"]
-            self._discovery_fetched_at = now
+            self._fetch_metadata()
         _, headers, body = http_get(self._jwks_uri)
         self._keys = self.parse_keys(body)
         self._fetched_at = now
@@ -151,6 +168,8 @@ class ReferenceRP:
         if entry is None and self.may_refetch_for_unknown_kid():
             self._refresh()
             entry = self._keys.get(kid)
+            if entry is None and self.rediscover():
+                entry = self._keys.get(kid)
         if entry is None:
             return Result(False, f"kid {kid} is not in the JWK Set")
         key, key_alg = entry

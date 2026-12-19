@@ -108,9 +108,20 @@ class NoRefetchRP(ReferenceRP):
         return False
 
 
+class NoRediscoveryRP(ReferenceRP):
+    """Breaks the metadata part of requirement 3: re-fetches the JWK Set
+    for an unknown kid, but only from the jwks_uri it cached, so after the
+    OP moves its jwks_uri it keeps reading the old location and misses a
+    key published at the new one until its metadata cache expires."""
+
+    def rediscover(self) -> bool:
+        return False
+
+
 class UnlimitedRefetchRP(ReferenceRP):
-    """Breaks the rate limit in requirement 3: fetches the JWK Set for every
-    unknown kid, so forged tokens can drive unbounded traffic to the OP."""
+    """Breaks the rate limit in requirement 3: fetches the JWK Set, and then
+    the metadata, for every unknown kid, so forged tokens can drive
+    unbounded traffic to the OP."""
 
     min_refetch_seconds = 0
 

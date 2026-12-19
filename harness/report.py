@@ -7,7 +7,7 @@ implementations and the non-conforming controls.
 from .checks import (check_t1_unknown_key_type, check_t2_cache_bound, check_t3_refetch,
                      check_t4_alg_change, check_t5_downgrade)
 from .controls import (AcceptsAnyVerifiableAlgRP, AdminOnlyOP, FixedAlgOP, HardcodedAlgRP,
-                       NoRefetchRP, NoSignatureCheckRP, RejectsWholeSetRP,
+                       NoRediscoveryRP, NoRefetchRP, NoSignatureCheckRP, RejectsWholeSetRP,
                        TrustsCacheHeadersRP, UnlimitedRefetchRP)
 from .mock_op import MockOP
 from .reference_rp import ReferenceRP
@@ -22,6 +22,7 @@ RUNS = [
     ("Reference RP", lambda: check_t3_refetch(ReferenceRP)),
     ("RP that never re-fetches", lambda: check_t3_refetch(NoRefetchRP)),
     ("RP without a re-fetch rate limit", lambda: check_t3_refetch(UnlimitedRefetchRP)),
+    ("RP that does not follow a moved jwks_uri", lambda: check_t3_refetch(NoRediscoveryRP)),
     ("RP that does not check ID Token signatures", lambda: check_t3_refetch(NoSignatureCheckRP)),
     ("Reference OP", lambda: check_t4_alg_change(MockOP)),
     ("OP with administrative route only", lambda: check_t4_alg_change(AdminOnlyOP)),
@@ -50,6 +51,8 @@ for token_type in (LOGOUT_TOKEN, ACCESS_TOKEN):
         ("RP that never re-fetches", lambda t=token_type: check_t3_refetch(NoRefetchRP, token_type=t)),
         ("RP without a re-fetch rate limit",
          lambda t=token_type: check_t3_refetch(UnlimitedRefetchRP, token_type=t)),
+        ("RP that does not follow a moved jwks_uri",
+         lambda t=token_type: check_t3_refetch(NoRediscoveryRP, token_type=t)),
         (f"RP that does not check {t} signatures",
          lambda t=token_type: check_t3_refetch(NoSignatureCheckRP, token_type=t)),
         ("Reference RP", lambda t=token_type: check_t5_downgrade(ReferenceRP, token_type=t)),

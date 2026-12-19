@@ -5,7 +5,7 @@ Tokens, back-channel logout tokens and RFC 9068 JWT access tokens."""
 import pytest
 
 from harness.checks import check_t3_refetch
-from harness.controls import NoRefetchRP, NoSignatureCheckRP, UnlimitedRefetchRP
+from harness.controls import NoRediscoveryRP, NoRefetchRP, NoSignatureCheckRP, UnlimitedRefetchRP
 from harness.reference_rp import ReferenceRP
 from harness.token_types import TOKEN_TYPES
 
@@ -30,6 +30,27 @@ def test_detects_rp_without_a_rate_limit(token_type):
     result = check_t3_refetch(UnlimitedRefetchRP, token_type=token_type)
     assert not result.passed, result.report()
     assert any(s.startswith("FAIL") and "JWK Set fetches in" in s for s in result.steps), result.report()
+    assert any(s.startswith("FAIL") and "metadata fetches in" in s for s in result.steps), result.report()
+
+
+@token_types
+def test_detects_rp_that_does_not_follow_a_moved_jwks_uri(token_type):
+    """An RP that re-fetches only the jwks_uri it cached keeps reading the
+    old location after the OP moves its JWK Set, so it misses a key
+    published only at the new one. Its other T3 steps still pass."""
+    result = check_t3_refetch(NoRediscoveryRP, token_type=token_type)
+    assert not result.passed, result.report()
+    failures = [s for s in result.steps if s.startswith("FAIL")]
+    assert len(failures) == 1 and "moved its jwks_uri" in failures[0], result.report()
+
+
+@token_types
+def test_reference_rp_reads_metadata_only_when_the_kid_is_still_missing(token_type):
+    """Metadata comes after the JWK Set: a key published at the same
+    jwks_uri is found without a metadata request, so the RP reads the
+    metadata only for a moved jwks_uri or a kid that does not exist."""
+    result = check_t3_refetch(ReferenceRP, token_type=token_type)
+    assert any("caused 1 metadata fetch(es)" in s for s in result.steps), result.report()
 
 
 @token_types
